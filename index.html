@@ -198,31 +198,39 @@ function registerServiceWorker(wasmBlob) {
   if (!('serviceWorker' in navigator)) return;
   const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if (!secure) return;
+  // Visible for debugging in the console; harmless otherwise.
+  const dbg = (window.__vcSw = { stage: 'registering', at: Date.now() });
   navigator.serviceWorker
     // updateViaCache: 'none' — GitHub Pages serves sw.js with max-age=600, and
     // a stale worker would keep the old cache version for 10 minutes after a
     // deploy.
     .register('./sw.js', { scope: './', updateViaCache: 'none' })
     .then(async () => {
-      try {
-        const reg = await navigator.serviceWorker.ready;
-        const worker = reg.active;
-        if (!worker) return;
-        // Hand over the bytes we already downloaded instead of making the
-        // worker fetch the same 65 MB again on the first visit.
-        if (wasmBlob) {
-          worker.postMessage({
-            type: 'STORE_FILE',
-            url: new URL(WASM_GZ, location.href).href,
-            blob: wasmBlob,
-          });
-        }
-        // Self-heal: a first visit that overlapped a deploy can leave the cache
-        // half filled. The worker only downloads what is still missing.
-        worker.postMessage('RECACHE');
-      } catch {}
+      dbg.stage = 'registered';
+      const reg = await navigator.serviceWorker.ready;
+      dbg.stage = 'ready';
+      const worker = reg.active;
+      dbg.worker = worker ? worker.state : null;
+      if (!worker) return;
+      // Hand over the bytes we already downloaded instead of making the
+      // worker fetch the same 65 MB again on the first visit.
+      if (wasmBlob) {
+        worker.postMessage({
+          type: 'STORE_FILE',
+          url: new URL(WASM_GZ, location.href).href,
+          blob: wasmBlob,
+        });
+        dbg.stage = 'wasm-sent';
+      }
+      // Self-heal: a first visit that overlapped a deploy can leave the cache
+      // half filled. The worker only downloads what is still missing.
+      worker.postMessage('RECACHE');
+      dbg.stage = 'recache-sent';
     })
-    .catch(() => {});
+    .catch((e) => {
+      dbg.stage = 'error';
+      dbg.error = String(e && e.message ? e.message : e);
+    });
 }
 </script>
 </head>
