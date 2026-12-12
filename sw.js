@@ -5,7 +5,7 @@
  * fit inside GitHub's 100 MB per-file limit.
  */
 
-const VERSION = '0.25.3-2';
+const VERSION = '0.25.3-3';
 const CACHE_PREFIX = 'vectorcraftapp-';
 const CACHE = CACHE_PREFIX + VERSION;
 
@@ -48,6 +48,10 @@ const OPTIONAL = [
 
 const abs = (u) => new URL(u, self.location.href).href;
 
+/* The 65 MB wasm. The page downloads it anyway, so it hands the bytes over
+ * (STORE_FILE) instead of letting install fetch them a second time. */
+const WASM_GZ = './vectorcraft-web-1d9588aa1f0d0535_bg.wasm.gz';
+
 /* The plug-in worker names carry no hash and must not go stale. */
 const NO_CACHE = /vectorcraft-plugin-worker[^/]*$/;
 
@@ -58,6 +62,7 @@ async function warm(force) {
   const cache = await caches.open(CACHE);
   const add = async (u) => {
     const url = abs(u);
+    if (force && url === abs(WASM_GZ)) return; // comes from the page
     if (!force && (await cache.match(url))) return;
     await cache.add(new Request(url, { cache: force ? 'reload' : 'default' }));
   };
@@ -141,7 +146,24 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  const data = event.data;
+  if (data === 'SKIP_WAITING') self.skipWaiting();
   // The page asks for this on every start; it only downloads what is missing.
-  if (event.data === 'RECACHE') event.waitUntil(warm(false));
+  if (data === 'RECACHE') event.waitUntil(warm(false));
+  // The page hands over the wasm it has already downloaded.
+  if (data && data.type === 'STORE_FILE' && typeof data.url === 'string' && data.blob) {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      if (await cache.match(data.url)) return;
+      await cache.put(
+        data.url,
+        new Response(data.blob, {
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(data.blob.size),
+          },
+        }),
+      );
+    })());
+  }
 });
