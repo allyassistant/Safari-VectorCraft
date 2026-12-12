@@ -199,7 +199,10 @@ function registerServiceWorker(wasmBlob) {
   const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if (!secure) return;
   navigator.serviceWorker
-    .register('./sw.js', { scope: './' })
+    // updateViaCache: 'none' — GitHub Pages serves sw.js with max-age=600, and
+    // a stale worker would keep the old cache version for 10 minutes after a
+    // deploy.
+    .register('./sw.js', { scope: './', updateViaCache: 'none' })
     .then(async () => {
       try {
         const reg = await navigator.serviceWorker.ready;
