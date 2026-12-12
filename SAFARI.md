@@ -47,14 +47,25 @@ VectorCraft 官方 WebAssembly build，加一層 Safari / PWA 外殼。VectorCra
 
 ## iPhone / iPad 貼士
 
-- VectorCraft 官方已經針對 iPad 調過（唔會 page scroll／bounce／pinch zoom）。
-- iPhone 上面介面仍然係桌面式；**橫向**會鬆動好多。
+- VectorCraft 官方已經針對 iPad 調過（唔會 page scroll／bounce／pinch zoom）。iPad 直向、橫向都夠位。
+- iPhone 上面介面仍然係桌面式；**直向唔夠闊，請打橫用**。想直向都用得，可以：
+  - `Window → Panels`（快捷鍵 Tab）收埋面板；再撳一次就出返嚟
+  - `Window → Collapse Panels to Icons` 淨係收窄右邊面板
 - 需要自動化／截圖，可以喺網址加 `?control`，之後 canvas 上面會有
   `window.vectorcraft`（`request()`、`execute()`、`docInspect()` 等）。
+
+## 離線
+
+第一次載入完成後，Service Worker 會 cache 起成個 app（`vectorcraftapp-` 前綴，唔會同其他 app 撞）：
+
+- 主 wasm 由**頁面自己下載完之後交俾 Service Worker**（`STORE_FILE`），所以第一次只會用你 65 MB 數據，唔會偷偷下載第二次。
+- 之後每次開都會叫 Service Worker 補齊缺失嘅檔案，deploy 中途見到 404 都唔會爛 cache。
+- 測試過：熄咗 server 再 reload，一樣開得返、畫得、export 得。
 
 ## 已知限制
 
 - 第一次要下載 65 MB、解壓後 177 MB；iPhone 上編譯需要幾秒，舊機可能要更多記憶體。
+- **iPhone 直向（390 × 844）唔夠闊**：左邊工具列加右邊 Properties 面板之後，畫布闊度變 0。請**打橫用**（844 × 390，畫布正常），或者用 `Window → Panels` 收埋面板。iPad 直向 834 × 1194 冇問題。
 - 需要 **iOS / iPadOS / macOS Safari 16.4+**（WebAssembly SIMD、`DecompressionStream`）。
 - Web 版冇原生列印對話框；Save / Export 係瀏覽器下載。
 - 冇 `fonts/` 資料夾 app 都行，但阿拉伯文等字型會顯示成方格。
