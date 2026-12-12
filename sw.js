@@ -5,7 +5,7 @@
  * fit inside GitHub's 100 MB per-file limit.
  */
 
-const VERSION = '0.25.3-1';
+const VERSION = '0.25.3-2';
 const CACHE_PREFIX = 'vectorcraftapp-';
 const CACHE = CACHE_PREFIX + VERSION;
 
@@ -51,15 +51,23 @@ const abs = (u) => new URL(u, self.location.href).href;
 /* The plug-in worker names carry no hash and must not go stale. */
 const NO_CACHE = /vectorcraft-plugin-worker[^/]*$/;
 
+/* Fill the cache. With force every file is refetched; without it only the
+ * missing ones are, which is cheap and also repairs a cache that a partly
+ * failed download (or a host mid-deploy) left incomplete. */
+async function warm(force) {
+  const cache = await caches.open(CACHE);
+  const add = async (u) => {
+    const url = abs(u);
+    if (!force && (await cache.match(url))) return;
+    await cache.add(new Request(url, { cache: force ? 'reload' : 'default' }));
+  };
+  await Promise.allSettled(APP.map(add));
+  await Promise.allSettled(OPTIONAL.map(add));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await Promise.allSettled(
-      APP.map((u) => cache.add(new Request(abs(u), { cache: 'reload' }))),
-    );
-    await Promise.allSettled(
-      OPTIONAL.map((u) => cache.add(new Request(abs(u), { cache: 'reload' }))),
-    );
+    await warm(true);
     await self.skipWaiting();
   })());
 });
@@ -134,4 +142,6 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  // The page asks for this on every start; it only downloads what is missing.
+  if (event.data === 'RECACHE') event.waitUntil(warm(false));
 });
