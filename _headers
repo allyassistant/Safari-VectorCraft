@@ -1,0 +1,29 @@
+# Netlify / Cloudflare Pages header rules (see HOSTING.md). Other hosts: set the same headers.
+# GitHub Pages ignores this file; it already serves .wasm as application/wasm.
+/*
+  X-Content-Type-Options: nosniff
+
+/*.wasm
+  Content-Type: application/wasm
+
+# The main app wasm is shipped gzip-compressed and unpacked by the page, so this
+# must be served as opaque bytes (never with Content-Encoding: gzip).
+/*.wasm.gz
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=31536000, immutable
+
+/vectorcraft-web-*
+  Cache-Control: public, max-age=31536000, immutable
+
+/index.html
+  Cache-Control: no-cache
+
+/vectorcraft-plugin-worker*
+  Cache-Control: no-cache
+
+/manifest.json
+  Content-Type: application/manifest+json
+
+/fonts/*
+  Content-Type: font/ttf
+  Cache-Control: public, max-age=31536000, immutable

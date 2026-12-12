@@ -1,0 +1,19 @@
+{
+  "name": "VectorCraft",
+  "short_name": "VectorCraft",
+  "description": "Open-source vector art tool, running fully in your browser.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#262626",
+  "theme_color": "#262626",
+  "lang": "zh-HK",
+  "categories": ["graphics", "productivity"],
+  "icons": [
+    { "src": "./icons/pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

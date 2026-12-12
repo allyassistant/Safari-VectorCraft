@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<title>VectorCraft</title>
+
+<!-- iOS / iPadOS: fill the screen, respect the notch and the home indicator -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VectorCraft">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#262626">
+
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./icons/ai.storyteller.vectorcraft.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/32/ai.storyteller.vectorcraft.png">
+<link rel="apple-touch-icon" href="./icons/pwa/apple-touch-icon.png">
+
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #262626;
+    overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Keep the app inside the safe areas (notch, home indicator) when full screen. */
+  #vectorcraft_canvas {
+    position: absolute;
+    top: env(safe-area-inset-top, 0); right: env(safe-area-inset-right, 0);
+    bottom: env(safe-area-inset-bottom, 0); left: env(safe-area-inset-left, 0);
+    width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    display: block; touch-action: none; outline: none;
+  }
+
+  /* VectorCraft also uses this element for its own startup errors. */
+  #vectorcraft_loading {
+    position: absolute; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    box-sizing: border-box;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px
+             calc(env(safe-area-inset-bottom, 0px) + 16px);
+    color: #b8b8b8;
+    font: 14px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    pointer-events: none;
+  }
+  #vc_boot {
+    pointer-events: auto;
+    width: min(380px, 100%); text-align: center;
+    background: #303033; border-radius: 18px; padding: 26px 22px 22px;
+    box-shadow: 0 14px 44px rgba(0, 0, 0, .45);
+  }
+  #vc_boot img { width: 64px; height: 64px; border-radius: 14px; }
+  #vc_boot h1 { font-size: 20px; font-weight: 600; margin: 14px 0 2px; color: #f0f0f2; letter-spacing: .2px; }
+  #vc_boot .sub { color: #9a9aa2; font-size: 12px; margin-bottom: 18px; }
+  #vc_boot .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+  #vc_boot .bar i { display: block; height: 100%; width: 4%; border-radius: 2px; background: #7a8cff; transition: width .2s ease; }
+  #vc_boot .msg { margin-top: 14px; color: #b8b8c0; font-size: 12px; line-height: 1.5; min-height: 1.5em; }
+  #vc_boot .msg b { color: #f0f0f2; font-weight: 600; }
+  #vc_boot .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+  #vc_boot button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 0; background: #7a8cff; color: #14141a; cursor: pointer; }
+  #vc_boot button.ghost { background: transparent; color: #e6e6ea; border: 1px solid rgba(255,255,255,.2); }
+  #vc_boot code { display: block; margin-top: 12px; font-size: 11px; color: #8f8f98; word-break: break-word; white-space: pre-wrap; max-height: 6em; overflow: auto; }
+</style>
+
+<script type="module">
+import init, * as bindings from './vectorcraft-web-1d9588aa1f0d0535.js';
+window.wasmBindings = bindings;
+
+const WASM_GZ = './vectorcraft-web-1d9588aa1f0d0535_bg.wasm.gz';
+
+const $ = (id) => document.getElementById(id);
+const setMsg = (html) => { const el = $('vc_msg'); if (el) el.innerHTML = html; };
+const setBar = (f) => { const el = $('vc_bar'); if (el) el.style.width = Math.max(4, Math.min(100, f * 100)) + '%'; };
+const mb = (n) => (n / 1048576).toFixed(1);
+
+// Without WebGPU, go straight to the WebGL2 backend instead of letting the GPU init fail.
+const params = new URLSearchParams(location.search);
+if (!navigator.gpu && !params.has('webgl') && !params.has('cpu')) {
+  params.set('webgl', '1');
+  history.replaceState(null, '', location.pathname + '?' + params.toString() + location.hash);
+}
+
+function retryWith(flag) {
+  const u = new URL(location.href);
+  u.searchParams.delete('webgl');
+  u.searchParams.delete('cpu');
+  u.searchParams.set(flag, '1');
+  location.replace(u.toString());
+}
+
+function showError(title, detail) {
+  const boot = $('vc_boot');
+  if (!boot) return;
+  boot.innerHTML =
+    '<h1>' + title + '</h1>' +
+    '<div class="sub">VectorCraft 未能啟動</div>' +
+    '<div class="msg">需要 iOS / iPadOS 16.4 或 macOS Safari 16.4 以上（WebAssembly SIMD），同埋 WebGPU 或 WebGL2。</div>' +
+    '<div class="btns">' +
+    '<button id="vc_btn_webgl">用 WebGL2 重試</button>' +
+    '<button id="vc_btn_cpu" class="ghost">用 CPU 模式</button>' +
+    '</div>' +
+    '<code></code>';
+  const code = boot.querySelector('code');
+  if (code) code.textContent = String(detail || '').slice(0, 500);
+  $('vc_btn_webgl').addEventListener('click', () => retryWith('webgl'));
+  $('vc_btn_cpu').addEventListener('click', () => retryWith('cpu'));
+}
+
+/** Download the gzip-compressed wasm with a real progress bar. */
+async function downloadWasm() {
+  const response = await fetch(WASM_GZ);
+  if (!response.ok) throw new Error('HTTP ' + response.status + ' loading ' + WASM_GZ);
+
+  const total = Number(response.headers.get('Content-Length')) || 0;
+  if (!response.body || !total) {
+    setBar(0.35); setMsg('下載中…');
+    return await response.blob();
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    setBar(0.05 + 0.7 * (got / total));
+    setMsg('下載中 <b>' + mb(got) + ' / ' + mb(total) + ' MB</b>');
+  }
+  return new Blob(chunks);
+}
+
+function wasmResponse(blob, gzipped) {
+  return new Response(
+    gzipped ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream(),
+    { headers: { 'Content-Type': 'application/wasm' } },
+  );
+}
+
+async function compileWasm(blob) {
+  // Some hosts transparently unpack .gz, so decide from the bytes themselves.
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  const gzipped = head[0] === 0x1f && head[1] === 0x8b;
+
+  if (gzipped && typeof DecompressionStream === 'undefined') {
+    throw new Error('DecompressionStream is not available in this browser.');
+  }
+
+  // Streaming compilation keeps peak memory below the 177 MB raw module.
+  try {
+    return await WebAssembly.compileStreaming(wasmResponse(blob, gzipped));
+  } catch {
+    const raw = await wasmResponse(blob, gzipped).arrayBuffer();
+    return await WebAssembly.compile(raw);
+  }
+}
+
+async function boot() {
+  setMsg('下載中 <b>65 MB</b>（之後會 cache 喺本機）');
+  const blob = await downloadWasm();
+
+  setBar(0.78);
+  setMsg('解壓同編譯中…（177 MB，可能需要幾秒）');
+  const module = await compileWasm(blob);
+
+  setBar(0.97);
+  setMsg('啟動中…');
+  await init({ module_or_path: module });
+
+  setBar(1);
+  setMsg('完成');
+
+  // Keep #vectorcraft_loading: the app uses it for runtime errors.
+  const bootCard = $('vc_boot');
+  if (bootCard) bootCard.remove();
+
+  registerServiceWorker();
+}
+
+boot().catch((e) => {
+  if (!params.has('webgl') && !params.has('cpu')) {
+    // First failure: try the WebGL2 backend once before giving up.
+    const u = new URL(location.href);
+    u.searchParams.set('webgl', '1');
+    location.replace(u.toString());
+    return;
+  }
+  showError('開唔到 VectorCraft', e && e.message ? e.message : e);
+});
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if (!secure) return;
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+}
+</script>
+</head>
+<body>
+  <canvas id="vectorcraft_canvas" tabindex="0"></canvas>
+  <div id="vectorcraft_loading" role="status" aria-live="polite">
+    <div id="vc_boot">
+      <img src="./icons/pwa/icon-192.png" alt="" width="64" height="64">
+      <h1>VectorCraft</h1>
+      <div class="sub">開放源碼向量繪圖 · 完全喺你部機上運行</div>
+      <div class="bar"><i id="vc_bar"></i></div>
+      <div class="msg" id="vc_msg">準備中…</div>
+    </div>
+  </div>
+  <noscript><p style="padding:20px;color:#ddd">需要 JavaScript 同 WebAssembly。</p></noscript>
+</body>
+</html>
